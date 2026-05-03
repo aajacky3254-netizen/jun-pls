@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>內部料號標籤列印系統 - 旗艦大字版</title>
+    <style>
+        :root { --primary: #0052cc; --bg: #f4f5f7; --border: #dfe1e6; }
+        body { font-family: "Microsoft JhengHei", sans-serif; margin: 0; padding: 0; background-color: var(--bg); }
+        
+        .navbar { background: white; padding: 15px 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: flex; gap: 20px; align-items: center; margin-bottom: 20px; }
+        .nav-btn { background: none; border: none; font-size: 16px; font-weight: bold; color: #5e6c84; cursor: pointer; padding: 10px; border-bottom: 3px solid transparent; }
+        .nav-btn.active { color: var(--primary); border-bottom: 3px solid var(--primary); }
+        
+        #db-status { margin-left: auto; font-size: 14px; font-weight: bold; padding: 6px 12px; border-radius: 20px; background: #fff0b3; color: #172b4d; }
+        .status-ok { background: #e3fcef !important; color: #006644 !important; }
+
+        .section { display: none; padding: 0 30px; max-width: 1200px; margin: 0 auto; }
+        .section.active { display: block; }
+
+        .panel { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .control-group { display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap; }
+        .input-box { display: flex; flex-direction: column; gap: 5px; }
+        .input-box label { font-size: 14px; color: #5e6c84; font-weight: bold; }
+        input, select, textarea { padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; font-size: 14px; font-family: inherit; }
+        button { padding: 9px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: #0043a6; }
+        .btn-secondary { background: #ebecf0; color: #172b4d; }
+        .btn-danger { background: #de350b; color: white; }
+
+        .preview-container { display: flex; justify-content: center; padding: 20px 0; }
+        
+        /* 🌟 A4 超級鎖死網格 - 欄數由 JS 動態控制 🌟 */
+        .a4-paper { 
+            width: 210mm; height: 297mm; background: white; 
+            border: 1px solid #ccc; box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            display: grid; 
+            grid-template-rows: repeat(10, 9.99%); 
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .grid-cell {
+            border: 1px solid #000; box-sizing: border-box;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            text-align: center; 
+            padding: 4px 8px; 
+            overflow: hidden;
+        }
+        /* 極大化料號字體 */
+        .cell-part { 
+            font-size: 20px; 
+            font-weight: bold; 
+            line-height: 1.2; 
+            width: 100%;
+            margin-bottom: 4px;
+        }
+        /* 品名字體放大 */
+        .cell-desc { 
+            font-size: 16px; 
+            line-height: 1.2; 
+            width: 100%;
+            display: -webkit-box;
+            -webkit-line-clamp: 2; /* 限制兩行，確保格子不被撐開 */
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        /* 極大化數量字體 */
+        .cell-qty { font-size: 24px; font-weight: bold; margin-top: 4px; color: #000; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid var(--border); padding: 12px; text-align: left; }
+        th { background: #fafbfc; font-weight: bold; color: #5e6c84; }
+
+        @media print {
+            @page { size: A4 portrait; margin: 0; }
+            body, html { margin: 0; padding: 0; width: 100%; height: 100%; background: white; }
+            body * { visibility: hidden; }
+            .navbar, .panel { display: none !important; }
+            #print-section { display: block !important; visibility: visible; position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; }
+            #print-section * { visibility: visible; }
+            .preview-container { padding: 0; margin: 0; }
+            .a4-paper { 
+                box-shadow: none; border: none; 
+                width: 210mm; height: 296mm; 
+                margin: 0; padding: 0; 
+                page-break-after: avoid; 
+                page-break-inside: avoid;
+            }
+            .grid-cell { border: 1px solid #000 !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="navbar">
+        <button type="button" class="nav-btn active" onclick="switchTab('print')">🖨️ 標籤列印作業</button>
+        <button type="button" class="nav-btn" onclick="switchTab('manage')">⚙️ 料號資料管理</button>
+        <div id="db-status">⏳ 連線測試中...</div>
+    </div>
+
+    <div id="print-section" class="section active">
+        <div class="panel">
+            <div class="control-group">
+                <div class="input-box">
+                    <label>1. 設定欄數</label>
+                    <select id="grid-columns" onchange="changeGridColumns()">
+                        <option value="4">每列 4 格 (標準)</option>
+                        <option value="3">每列 3 格 (更大字體)</option>
+                    </select>
+                </div>
+                <div class="input-box">
+                    <label>2. 選擇料號</label>
+                    <select id="part-select" style="min-width: 200px;">
+                        <option value="">載入中...</option>
+                    </select>
+                </div>
+                <div class="input-box">
+                    <label>3. 標籤數量 (留空不印)</label>
+                    <input type="text" id="label-qty" placeholder="例如: 500" style="width: 100px;">
+                </div>
+                <div class="input-box">
+                    <label>4. 印製格數</label>
+                    <input type="number" id="print-count" value="1" min="1" max="40" style="width: 60px;">
+                </div>
+                <button type="button" class="btn-primary" onclick="addToQueue()">➕ 加入排版</button>
+                <button type="button" class="btn-secondary" onclick="fillRemaining()">⚡ 填滿剩餘</button>
+                <button type="button" class="btn-danger" onclick="clearQueue()" style="margin-left: auto;">🗑️ 清除</button>
+                <button type="button" class="btn-primary" onclick="alert('💡 小提醒：列印設定中請將「邊界」改為「無」！'); window.print();" style="background: #00875a;">🖨️ 列印</button>
+            </div>
+        </div>
+        <div class="preview-container">
+            <!-- JS 會根據欄數調整這裡的 grid-template-columns -->
+            <div class="a4-paper" id="a4-grid" style="grid-template-columns: repeat(4, 25%);"></div>
+        </div>
+    </div>
+
+    <div id="manage-section" class="section">
+        <div class="panel" style="background: #e6fcff; border: 1px solid #b3e6ff;">
+            <h3>📥 大量匯入</h3>
+            <textarea id="import-data" rows="5" style="width: 100%; box-sizing: border-box; margin-bottom: 10px;" placeholder="料號[空格/Tab]品名規格"></textarea>
+            <button type="button" class="btn-primary" onclick="importFromText()">🚀 執行匯入</button>
+        </div>
+
+        <div class="panel">
+            <h3>單筆管理</h3>
+            <div class="control-group">
+                <input type="text" id="m-part" placeholder="料號">
+                <input type="text" id="m-desc" placeholder="品名規格" style="flex-grow: 1;">
+                <button type="button" class="btn-primary" onclick="savePart()">💾 儲存</button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h3>資料庫清單 (<span id="total-parts">0</span> 筆)</h3>
+            <table>
+                <thead><tr><th>料號</th><th>品名規格</th><th>操作</th></tr></thead>
+                <tbody id="parts-table-body"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getFirestore, collection, onSnapshot, doc, setDoc, deleteDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDyZKO263-ITcBb-LAttjeJdwAPXgx2YuQ",
+            authDomain: "parts-label-sys.firebaseapp.com",
+            projectId: "parts-label-sys",
+            storageBucket: "parts-label-sys.firebasestorage.app",
+            messagingSenderId: "715952308533",
+            appId: "1:715952308533:web:1ca26a81ffec838c76cc7c"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        let partsData = [];
+        let currentCols = 4;
+        let printQueue = Array(40).fill(null);
+
+        function getSafeDocId(partNo) { return partNo.replace(/\//g, '-'); }
+
+        // 動態調整欄數
+        window.changeGridColumns = function() {
+            currentCols = parseInt(document.getElementById("grid-columns").value);
+            const grid = document.getElementById("a4-grid");
+            const maxSlots = currentCols * 10;
+            
+            grid.style.gridTemplateColumns = `repeat(${currentCols}, ${100/currentCols}%)`;
+            
+            // 重新初始化排版陣列
+            printQueue = Array(maxSlots).fill(null);
+            renderGrid();
+        };
+
+        onSnapshot(collection(db, "parts"), (snapshot) => {
+            document.getElementById("db-status").textContent = "🟢 資料庫連線正常";
+            document.getElementById("db-status").className = "status-ok";
+            partsData = [];
+            snapshot.forEach((doc) => { partsData.push(doc.data()); });
+            partsData.sort((a, b) => a.part_no.localeCompare(b.part_no));
+            renderDropdown();
+            renderTable();
+        });
+
+        window.renderDropdown = function() {
+            const select = document.getElementById("part-select");
+            select.innerHTML = partsData.length ? "" : "<option value=''>尚無資料</option>";
+            partsData.forEach(p => {
+                let opt = document.createElement("option");
+                opt.value = p.part_no;
+                opt.textContent = `${p.part_no} - ${p.description}`;
+                select.appendChild(opt);
+            });
+        };
+
+        window.renderGrid = function() {
+            const grid = document.getElementById("a4-grid");
+            grid.innerHTML = "";
+            let usedSlots = 0;
+            printQueue.forEach(item => {
+                const cell = document.createElement("div");
+                cell.className = "grid-cell";
+                if(item) {
+                    cell.innerHTML = `
+                        <div class="cell-part">${item.part_no}</div>
+                        <div class="cell-desc">${item.description}</div>
+                        <div class="cell-qty">${item.qty || ""}</div>
+                    `;
+                    usedSlots++;
+                }
+                grid.appendChild(cell);
+            });
+        };
+
+        window.addToQueue = function() {
+            const partNo = document.getElementById("part-select").value;
+            const labelQty = document.getElementById("label-qty").value.trim();
+            const count = parseInt(document.getElementById("print-count").value);
+            if(!partNo) return alert("請先選擇料號");
+            const part = partsData.find(p => p.part_no === partNo);
+            let added = 0;
+            for(let i = 0; i < printQueue.length; i++) {
+                if(printQueue[i] === null && added < count) {
+                    printQueue[i] = { part_no: part.part_no, description: part.description, qty: labelQty };
+                    added++;
+                }
+            }
+            renderGrid();
+        };
+
+        window.fillRemaining = function() {
+            const partNo = document.getElementById("part-select").value;
+            const labelQty = document.getElementById("label-qty").value.trim();
+            if(!partNo) return alert("請先選擇料號");
+            const part = partsData.find(p => p.part_no === partNo);
+            for(let i = 0; i < printQueue.length; i++) {
+                if(printQueue[i] === null) {
+                    printQueue[i] = { part_no: part.part_no, description: part.description, qty: labelQty };
+                }
+            }
+            renderGrid();
+        };
+
+        window.clearQueue = function() { printQueue = Array(currentCols * 10).fill(null); renderGrid(); };
+
+        window.importFromText = async function() {
+            const text = document.getElementById("import-data").value.trim();
+            const lines = text.split('\n');
+            let batch = writeBatch(db); 
+            for (let line of lines) {
+                let columns = line.split('\t');
+                if (columns.length < 2) columns = line.split(/\s+/); 
+                if (columns.length >= 2) {
+                    const pNo = columns[0].trim();
+                    const dsc = columns.slice(1).join(' ').trim();
+                    batch.set(doc(db, "parts", getSafeDocId(pNo)), { part_no: pNo, description: dsc });
+                }
+            }
+            await batch.commit();
+            alert("匯入成功！");
+        };
+
+        window.renderTable = function() {
+            const tbody = document.getElementById("parts-table-body");
+            document.getElementById("total-parts").textContent = partsData.length;
+            tbody.innerHTML = "";
+            partsData.forEach(p => {
+                let tr = document.createElement("tr");
+                tr.innerHTML = `<td><b>${p.part_no}</b></td><td>${p.description}</td><td><button type="button" class="btn-danger" onclick="deletePart('${p.part_no}')">刪除</button></td>`;
+                tbody.appendChild(tr);
+            });
+        };
+
+        window.savePart = async function() {
+            const pNo = document.getElementById("m-part").value.trim();
+            const dsc = document.getElementById("m-desc").value.trim();
+            await setDoc(doc(db, "parts", getSafeDocId(pNo)), { part_no: pNo, description: dsc });
+            alert("儲存成功！");
+        };
+
+        window.deletePart = async function(partNo) {
+            if(confirm(`刪除 [${partNo}]？`)) await deleteDoc(doc(db, "parts", getSafeDocId(partNo)));
+        };
+
+        window.switchTab = function(tab) {
+            document.querySelectorAll('.section').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+            document.getElementById(`${tab}-section`).classList.add('active');
+            event.target.classList.add('active');
+        };
+
+        renderGrid();
+    </script>
+</body>
+</html>
