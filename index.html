@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>內部料號標籤列印系統 - 搜尋增強版</title>
+    <title>內部料號標籤列印系統 - 完整管理版</title>
     <style>
         :root { --primary: #0052cc; --bg: #f4f5f7; --border: #dfe1e6; }
         body { font-family: "Microsoft JhengHei", sans-serif; margin: 0; padding: 0; background-color: var(--bg); }
@@ -23,13 +23,13 @@
         .input-box { display: flex; flex-direction: column; gap: 5px; }
         .input-box label { font-size: 14px; color: #5e6c84; font-weight: bold; }
         
-        /* 搜尋框與下拉選單的大字設定 */
         input, select, textarea { padding: 10px 12px; border: 1px solid var(--border); border-radius: 4px; font-size: 16px; font-family: inherit; }
         #part-search { background-color: #fff9db; border: 2px solid #ffec99; font-weight: bold; }
         
         button { padding: 11px 18px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s; font-size: 15px; }
         .btn-primary { background: var(--primary); color: white; }
         .btn-secondary { background: #ebecf0; color: #172b4d; }
+        .btn-edit { background: #4c9aff; color: white; } /* 編輯按鈕顏色 */
         .btn-danger { background: #de350b; color: white; }
 
         .preview-container { display: flex; justify-content: center; padding: 20px 0; }
@@ -45,9 +45,7 @@
         .grid-cell {
             border: 1px solid #000; box-sizing: border-box;
             display: flex; flex-direction: column; justify-content: center; align-items: center;
-            text-align: center; 
-            padding: 4px 8px; 
-            overflow: hidden;
+            text-align: center; padding: 4px 8px; overflow: hidden;
         }
         .cell-part { font-size: 20px; font-weight: bold; line-height: 1.2; width: 100%; margin-bottom: 4px; }
         .cell-desc { 
@@ -60,6 +58,7 @@
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         th, td { border: 1px solid var(--border); padding: 12px; text-align: left; }
         th { background: #fafbfc; font-weight: bold; }
+        .action-btns { display: flex; gap: 8px; } /* 按鈕間距 */
 
         @media print {
             @page { size: A4 portrait; margin: 0; }
@@ -88,18 +87,18 @@
                 <div class="input-box">
                     <label>1. 設定欄數</label>
                     <select id="grid-columns" onchange="changeGridColumns()">
-                        <option value="4">每列 4 格 (標準)</option>
-                        <option value="3">每列 3 格 (極大字)</option>
+                        <option value="4">每列 4 格</option>
+                        <option value="3">每列 3 格</option>
                     </select>
                 </div>
                 <div class="input-box">
-                    <label>2. 🔍 快速搜尋料號</label>
-                    <input type="text" id="part-search" placeholder="輸入料號關鍵字..." oninput="filterParts()">
+                    <label>2. 🔍 搜尋料號</label>
+                    <input type="text" id="part-search" placeholder="關鍵字..." oninput="filterParts()">
                 </div>
                 <div class="input-box">
                     <label>3. 選擇結果</label>
                     <select id="part-select" style="min-width: 250px;">
-                        <option value="">請輸入關鍵字搜尋...</option>
+                        <option value="">載入中...</option>
                     </select>
                 </div>
                 <div class="input-box">
@@ -122,16 +121,22 @@
     </div>
 
     <div id="manage-section" class="section">
-        <div class="panel" style="background: #e6fcff; border: 1px solid #b3e6ff;">
+        <div id="edit-anchor" class="panel" style="background: #e6fcff; border: 1px solid #b3e6ff;">
             <h3>📥 大量匯入</h3>
             <textarea id="import-data" rows="5" style="width: 100%; box-sizing: border-box; margin-bottom: 10px;" placeholder="料號[空格/Tab]品名規格"></textarea>
             <button type="button" class="btn-primary" onclick="importFromText()">🚀 執行匯入</button>
         </div>
         <div class="panel">
-            <h3>單筆管理</h3>
+            <h3>單筆新增 / 修改</h3>
             <div class="control-group">
-                <input type="text" id="m-part" placeholder="料號">
-                <input type="text" id="m-desc" placeholder="品名規格" style="flex-grow: 1;">
+                <div class="input-box">
+                    <label>料號 (ID)</label>
+                    <input type="text" id="m-part" placeholder="輸入料號">
+                </div>
+                <div class="input-box" style="flex-grow: 1;">
+                    <label>品名規格</label>
+                    <input type="text" id="m-desc" placeholder="輸入品名規格">
+                </div>
                 <button type="button" class="btn-primary" onclick="savePart()">💾 儲存</button>
             </div>
         </div>
@@ -165,27 +170,17 @@
 
         function getSafeDocId(partNo) { return partNo.replace(/\//g, '-'); }
 
-        // 🌟 搜尋過濾功能 🌟
         window.filterParts = function() {
             const keyword = document.getElementById("part-search").value.toLowerCase();
             const select = document.getElementById("part-select");
             select.innerHTML = "";
-            
-            const filtered = partsData.filter(p => 
-                p.part_no.toLowerCase().includes(keyword) || 
-                p.description.toLowerCase().includes(keyword)
-            );
-
-            if (filtered.length === 0) {
-                select.innerHTML = "<option value=''>找不到符合的料號</option>";
-            } else {
-                filtered.forEach(p => {
-                    let opt = document.createElement("option");
-                    opt.value = p.part_no;
-                    opt.textContent = `${p.part_no} - ${p.description}`;
-                    select.appendChild(opt);
-                });
-            }
+            const filtered = partsData.filter(p => p.part_no.toLowerCase().includes(keyword) || p.description.toLowerCase().includes(keyword));
+            filtered.forEach(p => {
+                let opt = document.createElement("option");
+                opt.value = p.part_no;
+                opt.textContent = `${p.part_no} - ${p.description}`;
+                select.appendChild(opt);
+            });
         };
 
         window.changeGridColumns = function() {
@@ -202,7 +197,7 @@
             partsData = [];
             snapshot.forEach((doc) => { partsData.push(doc.data()); });
             partsData.sort((a, b) => a.part_no.localeCompare(b.part_no));
-            filterParts(); // 載入資料後執行一次過濾
+            filterParts();
             renderTable();
         });
 
@@ -212,9 +207,7 @@
             printQueue.forEach(item => {
                 const cell = document.createElement("div");
                 cell.className = "grid-cell";
-                if(item) {
-                    cell.innerHTML = `<div class="cell-part">${item.part_no}</div><div class="cell-desc">${item.description}</div><div class="cell-qty">${item.qty || ""}</div>`;
-                }
+                if(item) cell.innerHTML = `<div class="cell-part">${item.part_no}</div><div class="cell-desc">${item.description}</div><div class="cell-qty">${item.qty || ""}</div>`;
                 grid.appendChild(cell);
             });
         };
@@ -241,9 +234,7 @@
             if(!partNo) return alert("請先選取料號");
             const part = partsData.find(p => p.part_no === partNo);
             for(let i = 0; i < printQueue.length; i++) {
-                if(printQueue[i] === null) {
-                    printQueue[i] = { part_no: part.part_no, description: part.description, qty: labelQty };
-                }
+                if(printQueue[i] === null) printQueue[i] = { part_no: part.part_no, description: part.description, qty: labelQty };
             }
             renderGrid();
         };
@@ -267,13 +258,28 @@
             alert("匯入成功！");
         };
 
+        // 🌟 修改功能：填入上方輸入框並捲動 🌟
+        window.startEdit = function(pNo, dsc) {
+            document.getElementById("m-part").value = pNo;
+            document.getElementById("m-desc").value = dsc;
+            document.getElementById("edit-anchor").scrollIntoView({ behavior: 'smooth' });
+        };
+
         window.renderTable = function() {
             const tbody = document.getElementById("parts-table-body");
             document.getElementById("total-parts").textContent = partsData.length;
             tbody.innerHTML = "";
             partsData.forEach(p => {
                 let tr = document.createElement("tr");
-                tr.innerHTML = `<td><b>${p.part_no}</b></td><td>${p.description}</td><td><button type="button" class="btn-danger" onclick="deletePart('${p.part_no}')">刪除</button></td>`;
+                tr.innerHTML = `
+                    <td><b>${p.part_no}</b></td>
+                    <td>${p.description}</td>
+                    <td>
+                        <div class="action-btns">
+                            <button type="button" class="btn-edit" onclick="startEdit('${p.part_no}', '${p.description.replace(/'/g, "\\'")}')">編輯</button>
+                            <button type="button" class="btn-danger" onclick="deletePart('${p.part_no}')">刪除</button>
+                        </div>
+                    </td>`;
                 tbody.appendChild(tr);
             });
         };
@@ -281,8 +287,11 @@
         window.savePart = async function() {
             const pNo = document.getElementById("m-part").value.trim();
             const dsc = document.getElementById("m-desc").value.trim();
+            if(!pNo || !dsc) return alert("請填寫內容");
             await setDoc(doc(db, "parts", getSafeDocId(pNo)), { part_no: pNo, description: dsc });
             alert("儲存成功！");
+            document.getElementById("m-part").value = "";
+            document.getElementById("m-desc").value = "";
         };
 
         window.deletePart = async function(partNo) {
